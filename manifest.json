@@ -1,0 +1,15 @@
+{
+  "name": "24時計",
+  "short_name": "24時計",
+  "description": "秒・分・時(1-24)・曜日を同心円に並べたアナログ時計",
+  "lang": "ja",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "start_url": "./index.html",
+  "scope": "./",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

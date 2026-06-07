@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>24時計</title>
+
+<!-- iPhone / PWA -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="24時計">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+
+<style>
+  :root{
+    /* Aurora Nocturne パレット */
+    --c-sec:#3fd9e6;   /* オーロラ・シアン（秒） */
+    --c-min:#a9e08a;   /* セージグリーン（分） */
+    --c-hr:#f0c674;    /* ウォームアンバー（時・昼） */
+    --c-hr2:#7aa2ff;   /* クールインディゴ（時・夜） */
+    --c-day:#c79bff;   /* ロイヤルパープル（曜日） */
+    --ink:#e9edff;     /* 数字の白（ほのかに青みを帯びた白） */
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    background:
+      radial-gradient(120% 90% at 50% 18%, rgba(86,120,210,.22) 0%, rgba(20,26,52,0) 55%),
+      radial-gradient(130% 110% at 50% 108%, rgba(96,210,180,.14) 0%, rgba(10,16,30,0) 50%),
+      radial-gradient(circle at 50% 42%, #161a2e 0%, #0c0f1d 50%, #05060d 100%);
+    color:var(--ink);
+    font-family:-apple-system, "SF Pro Display", system-ui,
+                "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", sans-serif;
+    overflow:hidden;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    touch-action:manipulation;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:100vh; height:100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  .clock{ position:relative; width:min(94vw, 74vh); aspect-ratio:1/1;
+    filter: drop-shadow(0 14px 34px rgba(0,0,0,.55)); }
+  .layer{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .hands{ filter: drop-shadow(0 1px 2px rgba(0,0,0,.55)); }
+
+  /* 数字はすべて白（ほのかに青みのある白） */
+  .num{
+    position:absolute; transform:translate(-50%,-50%) scale(1); transform-origin:center;
+    white-space:nowrap; line-height:1; text-align:center;
+    font-variant-numeric:tabular-nums; color:var(--ink);
+    text-shadow:0 1px 2px rgba(0,0,0,.92), 0 0 5px rgba(0,0,0,.7);
+    transition: transform .38s cubic-bezier(.34,1.56,.64,1), text-shadow .3s ease, box-shadow .3s ease, background-color .3s ease, color .3s ease;
+    will-change: transform;
+  }
+  .r-min{ font-size:1.9vmin; font-weight:600; color:rgba(233,237,255,.72); letter-spacing:.01em; }
+  .r-hr { font-size:2.5vmin; font-weight:600; color:rgba(233,237,255,.92); }
+  .r-hr-key{ font-size:4.1vmin; font-weight:800; letter-spacing:-.01em; color:#fff;
+    text-shadow:0 1px 3px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.75); } /* 6/12/18/24 */
+  .r-day{ font-size:3.4vmin; font-weight:700; color:rgba(233,237,255,.9); }
+
+  /* 現在値ライブ数字（秒・分） */
+  .live{
+    position:absolute; transform:translate(-50%,-50%); transform-origin:center;
+    white-space:nowrap; line-height:1; font-weight:800; color:#fff;
+    font-variant-numeric:tabular-nums;
+  }
+  .live-min{ --acc:169,224,138; font-size:4.2vmin; } /* 秒の強調数字は廃止、分のみ */
+
+  /* 現在値の強調：ガラス調チップ＋アクセント縁取り＋グロー */
+  .num.on, .live{
+    z-index:6; color:#fff;
+    background:
+      linear-gradient(180deg, rgba(var(--acc),.16) 0%, rgba(10,12,22,.62) 60%),
+      rgba(10,12,22,.55);
+    border-radius: 1em;
+    padding: .12em .44em;
+    box-shadow:
+      0 0 16px 1px rgba(var(--acc),.55),
+      0 2px 6px rgba(0,0,0,.5),
+      inset 0 0 0 1.3px rgba(var(--acc),.85),
+      inset 0 1px 1px rgba(255,255,255,.18);
+    text-shadow: 0 0 8px rgba(var(--acc),.85), 0 1px 2px rgba(0,0,0,.95);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  }
+  .r-hr.on { --acc:240,198,116; transform:translate(-50%,-50%) scale(1.85); }
+  .r-day.on{ --acc:199,155,255; transform:translate(-50%,-50%) scale(1.8); }
+
+  /* 時ゾーンのラベル */
+  .zlabel{ position:absolute; transform:translate(-50%,-50%); font-size:1.8vmin; font-weight:800;
+           letter-spacing:.18em; color:rgba(233,237,255,.66);
+           text-shadow:0 1px 3px rgba(0,0,0,.85); pointer-events:none; }
+
+  .readout{ margin-top:2.6vh; text-align:center; font-variant-numeric:tabular-nums; }
+  .readout .t{ font-size:30px; font-weight:300; color:var(--ink); letter-spacing:.04em;
+    text-shadow:0 0 18px rgba(120,150,230,.28); }
+  .readout .d{ font-size:15px; color:rgba(233,237,255,.55); letter-spacing:.16em; margin-top:4px; font-weight:500; }
+
+  .hint{ position:fixed; left:50%; bottom: calc(env(safe-area-inset-bottom) + 12px);
+         transform:translateX(-50%); font-size:12px; color:rgba(255,255,255,.3);
+         text-align:center; transition:opacity .6s ease; }
+</style>
+</head>
+<body>
+  <div class="clock" id="clock">
+    <svg class="layer" viewBox="0 0 100 100" id="bg"   aria-hidden="true"></svg>
+    <svg class="layer" viewBox="0 0 100 100" id="bars" aria-hidden="true"></svg>
+    <div class="layer" id="numbers"></div>
+    <svg class="layer hands" viewBox="0 0 100 100" aria-hidden="true">
+      <g id="hands"></g>
+      <circle cx="50" cy="50" r="2.6" fill="#0c0f1d"/>
+      <circle cx="50" cy="50" r="2.6" fill="none" stroke="rgba(233,237,255,.6)" stroke-width="0.5"/>
+      <circle cx="50" cy="50" r="1.5" fill="var(--c-sec)"/>
+      <circle cx="50" cy="50" r="0.7" fill="#fff"/>
+    </svg>
+  </div>
+  <div class="readout"><div class="t" id="timeText"></div><div class="d" id="dateText"></div></div>
+  <div class="hint" id="hint">タップで全画面 / 共有 → ホーム画面に追加</div>
+
+<script>
+(() => {
+  "use strict";
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const WEEK  = ['月','火','水','木','金','土','日'];
+
+  const numbers = document.getElementById('numbers');
+  const bgSvg   = document.getElementById('bg');
+  const barsSvg = document.getElementById('bars');
+  const handsG  = document.getElementById('hands');
+  const mk = (t) => document.createElementNS(SVGNS, t);
+
+  const ptDeg = (deg, r) => { const a=deg*Math.PI/180; return [50+r*Math.sin(a), 50-r*Math.cos(a)]; };
+  const arcSeg = (r, a0, a1) => {           // a0→a1（時計回り）の円弧
+    const [x0,y0]=ptDeg(a0,r), [x1,y1]=ptDeg(a1,r);
+    return `M ${x0.toFixed(3)} ${y0.toFixed(3)} A ${r} ${r} 0 ${(a1-a0)>180?1:0} 1 ${x1.toFixed(3)} ${y1.toFixed(3)}`;
+  };
+  const arcPath = (r, deg) => (deg<=0.2) ? '' : arcSeg(r, 0, Math.min(deg,359.999));
+
+  // ===== 等面積の境界半径（外側ほど細く、内側ほど太い）===============
+  const RMAX = 49.0, RC = 5.0;
+  const B = [];
+  for (let k=0;k<=4;k++) B.push(Math.sqrt(RMAX*RMAX - k*(RMAX*RMAX - RC*RC)/4));
+  const bandMid = (i)=>(B[i]+B[i+1])/2, bandW = (i)=>(B[i]-B[i+1]);
+
+  const DAY_INNER = B[4], DAY_OUTER = B[3] - 1.8;   // 曜日ブロックの外側に余白
+  const SEEK = {
+    sec: { R:46.9, th:4.2, accent:'#3fd9e6', numR:46.9 },                       // 外周ベゼル：リム(49)〜メジャー目盛(44.8)を満たす
+    min: { R:40.05, th:4.9, accent:'#a9e08a', numR:40.05 },                     // 帯外縁(42.5)〜メジャー目盛(37.6)を満たす
+    hr:  { R:bandMid(2), th:bandW(2), accent:'#f0c674', numR:bandMid(2) },
+    day: { R:(DAY_INNER+DAY_OUTER)/2, th:DAY_OUTER-DAY_INNER, accent:'#c79bff', numR:(DAY_INNER+DAY_OUTER)/2 },
+  };
+  const ORDER = ['sec','min','hr','day'];
+  const SEG = 360/7;          // 曜日1ブロックの角度
+  const DAYGAP = 4.0;         // ブロック間の隙間（区切りは線でなく隙間で表現）
+
+  // ===== 背景レイヤ =====================================================
+  const ring = (r,w,op)=>{ const c=mk('circle');
+    c.setAttribute('cx',50); c.setAttribute('cy',50); c.setAttribute('r',r);
+    c.setAttribute('fill','none'); c.setAttribute('stroke','#fff'); c.setAttribute('stroke-opacity',op); c.setAttribute('stroke-width',w);
+    bgSvg.appendChild(c); };
+  const bgArc = (r,a0,a1,w,color,op)=>{ const p=mk('path');
+    p.setAttribute('d',arcSeg(r,a0,a1)); p.setAttribute('fill','none'); p.setAttribute('stroke',color);
+    p.setAttribute('stroke-opacity',op); p.setAttribute('stroke-width',w); bgSvg.appendChild(p); };
+  const radial = (deg,r0,r1,w,op)=>{ const [x1,y1]=ptDeg(deg,r0),[x2,y2]=ptDeg(deg,r1); const l=mk('line');
+    l.setAttribute('x1',x1); l.setAttribute('y1',y1); l.setAttribute('x2',x2); l.setAttribute('y2',y2);
+    l.setAttribute('stroke','#fff'); l.setAttribute('stroke-opacity',op); l.setAttribute('stroke-width',w); l.setAttribute('stroke-linecap','round');
+    bgSvg.appendChild(l); };
+
+  // 背景レイヤ用グラデーション/フィルタ定義
+  const bgDefs = mk('defs'); bgSvg.appendChild(bgDefs);
+  const addLinGrad=(id, stops, x1,y1,x2,y2)=>{ const g=mk('linearGradient'); g.setAttribute('id',id);
+    g.setAttribute('gradientUnits','userSpaceOnUse');
+    g.setAttribute('x1',x1); g.setAttribute('y1',y1); g.setAttribute('x2',x2); g.setAttribute('y2',y2);
+    stops.forEach(([o,c,op])=>{ const s=mk('stop'); s.setAttribute('offset',o);
+      s.setAttribute('stop-color',c); s.setAttribute('stop-opacity',op); g.appendChild(s); });
+    bgDefs.appendChild(g); };
+  // 昼ゾーン（下半分）：上端=控えめ → 下端=暖かいアンバーが灯る（明度は抑えて夜と均衡）
+  addLinGrad('z-day',   [['0%','#4a3c22',.42],['100%','#caa258',.40]], 50,50, 50,98);
+  // 夜ゾーン（上半分）：上端=深い藍 → 中心寄りでわずかに明るむ
+  addLinGrad('z-night', [['0%','#34457f',.54],['100%','#1c2444',.42]], 50,2, 50,50);
+
+  // 時：昼夜は背景色で分割（上半分=夜/暗・下半分=昼/明）。境界(6・18時)は線でなく隙間で表現。AM/PMは文字（下のラベル）。
+  {
+    const w = SEEK.hr.th/2;              // 帯の内側半分の太さ
+    const r = SEEK.hr.R - SEEK.hr.th/4;  // 内側半分の中心半径
+    const G=4; // 6・18時の隙間
+    bgArc(r,  90+G/2, 270-G/2, w, 'url(#z-day)',   1); // 6-18h 昼（下半分）
+    bgArc(r, 270+G/2, 450-G/2, w, 'url(#z-night)', 1); // 18-6h 夜（上半分）
+  }
+
+  // 境界の輪郭線（面は塗らない）— やわらかな金属質の縁
+  ring(B[0], 0.7, 0.38);
+  [B[1],B[2]].forEach(r => ring(r, 0.4, 0.14));
+  ring(B[3], 0.4, 0.18); ring(B[4], 0.4, 0.12);
+
+  // 曜日：ブロックの区切りは線を引かず、シークバーの隙間（DAYGAP）だけで表現。
+
+  // ===== シークバー（進捗のみ）=========================================
+  const defs = mk('defs'); barsSvg.appendChild(defs);
+  // やわらかなオーロラ・グロー（シークバー先端の発光感）
+  { const f=mk('filter'); f.setAttribute('id','glow');
+    f.setAttribute('x','-40%'); f.setAttribute('y','-40%'); f.setAttribute('width','180%'); f.setAttribute('height','180%');
+    const b=mk('feGaussianBlur'); b.setAttribute('in','SourceGraphic'); b.setAttribute('stdDeviation','0.7'); b.setAttribute('result','bl');
+    const m=mk('feMerge'); const m1=mk('feMergeNode'); m1.setAttribute('in','bl'); const m2=mk('feMergeNode'); m2.setAttribute('in','SourceGraphic');
+    m.appendChild(m1); m.appendChild(m2); f.appendChild(b); f.appendChild(m); defs.appendChild(f); }
+  // シークバーは半径方向(内→外)の濃淡で質感を出す。userSpaceOnUseの放射状にすることで、
+  // 円弧の長さ・角度位置に依らず色付きが常に一定になり、角度方向のムラを排除する。
+  ORDER.forEach(k => { const S=SEEK[k];
+    const ro=S.R+S.th/2, ri=Math.max(0,S.R-S.th/2), off=(ri/ro);
+    const g=mk('radialGradient'); g.setAttribute('id','grad-'+k);
+    g.setAttribute('gradientUnits','userSpaceOnUse');
+    g.setAttribute('cx','50'); g.setAttribute('cy','50'); g.setAttribute('r',ro.toFixed(3));
+    const mid=((off+1)/2).toFixed(3);
+    // 帯の全幅をしっかり塗る（未塗りに見えないよう高不透明・内縁も濃く）。質感はわずかな内→外の濃淡＋グローのみ。
+    const stops = (k==='day') // 曜日は太いので深い藤→明るい藤で奥行き
+      ? [[off.toFixed(3),'#7c64c2','0.82'],[mid,'#9a78d6','0.90'],['1','#c79bff','0.96']]
+      : [[off.toFixed(3),S.accent,'0.90'],['1',S.accent,'0.98']];
+    stops.forEach(([o,c,op])=>{ const s=mk('stop');
+      s.setAttribute('offset',o); s.setAttribute('stop-color',c); s.setAttribute('stop-opacity',op); g.appendChild(s); });
+    defs.appendChild(g); });
+  const bars = {};
+  ORDER.forEach(k => { const S=SEEK[k]; const fill=mk('path');
+    fill.setAttribute('fill','none'); fill.setAttribute('stroke','url(#grad-'+k+')');
+    fill.setAttribute('stroke-width',S.th); fill.setAttribute('stroke-linecap','butt');
+    fill.setAttribute('filter','url(#glow)');
+    barsSvg.appendChild(fill); bars[k]={fill,S}; });
+
+  // 曜日の分割シークバー（ブロックごと・隙間つき）
+  const dayFillPath = (progressDeg)=>{ let d='';
+    for(let b=0;b<7;b++){ const s=b*SEG+DAYGAP/2, e=Math.min((b+1)*SEG-DAYGAP/2, progressDeg);
+      if(e>s+0.1) d += arcSeg(SEEK.day.R, s, e)+' '; }
+    return d; };
+
+  // ===== 目盛 ==========================================================
+  const makeTick=(deg,ro,ri,op,w)=>{ const [x1,y1]=ptDeg(deg,ro),[x2,y2]=ptDeg(deg,ri); const t=mk('line');
+    t.setAttribute('x1',x1); t.setAttribute('y1',y1); t.setAttribute('x2',x2); t.setAttribute('y2',y2);
+    t.setAttribute('stroke','#fff'); t.setAttribute('stroke-opacity',op); t.setAttribute('stroke-width',w); t.setAttribute('stroke-linecap','round');
+    t.dataset.op=op; t.dataset.w=w; barsSvg.appendChild(t); return t; };
+  const secTicks=[]; for(let i=0;i<60;i++){ const M=i%5===0;
+    secTicks.push(makeTick(i*6, B[0], M?44.8:46.6, M?0.95:0.55, M?0.7:0.4)); }
+  const minTicks=[]; { const ro=B[1];
+    for(let i=0;i<60;i++){ const M=i%5===0; minTicks.push(makeTick(i*6, ro, M?ro-4.9:ro-2.8, M?0.9:0.52, M?0.68:0.4)); } }
+
+  // ===== 再生ヘッド ===================================================
+  ORDER.forEach(k => { const S=SEEK[k];
+    const cur=mk('line'); cur.setAttribute('stroke','#fff'); cur.setAttribute('stroke-width','0.9');
+    cur.setAttribute('stroke-linecap','round'); cur.setAttribute('stroke-opacity','0.95'); barsSvg.appendChild(cur);
+    const dot=mk('circle'); dot.setAttribute('r',Math.max(0.95,Math.min(1.6,S.th*0.18)));
+    dot.setAttribute('fill','#fff'); dot.setAttribute('stroke',S.accent); dot.setAttribute('stroke-width','0.6'); barsSvg.appendChild(dot);
+    bars[k].cur=cur; bars[k].dot=dot; });
+
+  // ===== 数字 ＋ ライブ数字 ＋ ゾーンラベル =============================
+  const mkNum=(text,deg,r,cls)=>{ const el=document.createElement('div'); el.className='num '+cls; el.textContent=text; el.dataset.base=text;
+    const [x,y]=ptDeg(deg,r); el.style.left=x+'%'; el.style.top=y+'%'; numbers.appendChild(el); return el; };
+  for(let i=0;i<12;i++) mkNum(i*5, i*30, SEEK.min.numR, 'r-min');
+  const hrNums=[];  for(let i=0;i<24;i++){ const v=i+1;
+    hrNums.push(mkNum(v, v*15, SEEK.hr.numR, 'r-hr'+(v%6===0?' r-hr-key':''))); } // 6/12/18/24は大きめ
+  const dayNums=[]; for(let i=0;i<7;i++)  dayNums.push(mkNum(WEEK[i], (i+0.5)*SEG, SEEK.day.numR, 'r-day')); // ブロック中央
+
+  const mkLive=(cls)=>{ const el=document.createElement('div'); el.className='live '+cls; numbers.appendChild(el); return el; };
+  // 秒・分・時・曜の強調数字/漢字はすべて廃止（ライブ数字なし）
+
+  // 時ゾーンのラベル（各象限の中央・外寄り）
+  const mkZ=(text,deg)=>{ const el=document.createElement('div'); el.className='zlabel'; el.textContent=text;
+    const [x,y]=ptDeg(deg, SEEK.hr.R - SEEK.hr.th/4); el.style.left=x+'%'; el.style.top=y+'%'; numbers.appendChild(el); };
+  mkZ('AM',45); mkZ('AM',135); mkZ('PM',225); mkZ('PM',315);
+
+  // ===== 針 ===========================================================
+  const spade=(L,W,w0,tail)=>{ const cx=50,cy=50,tip=cy-L,bg=cy-0.70*L,base=cy+tail;
+    return [`M ${cx} ${tip}`,
+      `C ${cx+W*0.5} ${cy-0.94*L} ${cx+W} ${cy-0.83*L} ${cx+W} ${bg}`,
+      `C ${cx+W} ${cy-0.46*L} ${cx+w0*1.9} ${cy-0.12*L} ${cx+w0} ${base}`,
+      `L ${cx-w0} ${base}`,
+      `C ${cx-w0*1.9} ${cy-0.12*L} ${cx-W} ${cy-0.46*L} ${cx-W} ${bg}`,
+      `C ${cx-W} ${cy-0.83*L} ${cx-W*0.5} ${cy-0.94*L} ${cx} ${tip}`, 'Z'].join(' '); };
+  const makeHand=(L,W,w0,tail,fill,op)=>{ const p=mk('path'); p.setAttribute('d',spade(L,W,w0,tail));
+    p.setAttribute('fill',fill); p.setAttribute('fill-opacity',op); handsG.appendChild(p); return p; };
+  const hHour=makeHand(31, 2.6, 0.9, 3.5, '#eef1ff', 0.52);
+  const hMin =makeHand(40, 2.1, 0.8, 4.0, '#dfe4f7', 0.50);
+  const hSec =makeHand(47, 1.2, 0.5, 6.0, 'var(--c-sec)', 0.72);
+
+  // ===== 更新 =========================================================
+  const dateText=document.getElementById('dateText'), timeText=document.getElementById('timeText');
+  const setRot=(el,deg)=>el.setAttribute('transform',`rotate(${deg} 50 50)`);
+  const pad=n=>String(n).padStart(2,'0');
+
+  const headAt=(b,deg)=>{ const S=b.S;
+    const [ix,iy]=ptDeg(deg,S.R-S.th/2), [ox,oy]=ptDeg(deg,S.R+S.th/2);
+    b.cur.setAttribute('x1',ix); b.cur.setAttribute('y1',iy); b.cur.setAttribute('x2',ox); b.cur.setAttribute('y2',oy);
+    const [dx,dy]=ptDeg(deg,S.R); b.dot.setAttribute('cx',dx); b.dot.setAttribute('cy',dy); };
+  const setBar=(k,deg)=>{ const b=bars[k];
+    b.fill.setAttribute('d', k==='day' ? dayFillPath(deg) : arcPath(b.S.R,deg)); headAt(b,deg); };
+
+  const numState={hr:-1,day:-1};
+  const setNum=(key,arr,idx,unit)=>{ if(numState[key]===idx)return;
+    const prev=arr[numState[key]];
+    if(numState[key]>=0&&prev){ prev.classList.remove('on'); if(unit) prev.textContent=prev.dataset.base; }
+    const cur=arr[idx];
+    if(cur){ cur.classList.add('on'); if(unit) cur.textContent=cur.dataset.base+unit; }
+    numState[key]=idx; };
+  const tickState={sec:-1,min:-1};
+  const hiTick=(arr,key,idx,accent)=>{ if(tickState[key]===idx)return;
+    const p=arr[tickState[key]]; if(p){p.setAttribute('stroke','#fff');p.setAttribute('stroke-opacity',p.dataset.op);p.setAttribute('stroke-width',p.dataset.w);}
+    const c=arr[idx]; if(c){c.setAttribute('stroke',accent);c.setAttribute('stroke-opacity','1');c.setAttribute('stroke-width',(parseFloat(c.dataset.w)*1.9).toFixed(2));}
+    tickState[key]=idx; };
+  const liveState={sec:-1,min:-1};
+  const setLive=(el,key,value,deg,r)=>{ if(liveState[key]===value)return;
+    el.textContent=value; const [x,y]=ptDeg(deg,r); el.style.left=x+'%'; el.style.top=y+'%';
+    el.animate([{transform:'translate(-50%,-50%) scale(1.4)'},{transform:'translate(-50%,-50%) scale(1)'}],{duration:300,easing:'cubic-bezier(.34,1.56,.64,1)'});
+    liveState[key]=value; };
+
+  let lastReadout='';
+  function loop(){
+    const now=new Date(), ms=now.getMilliseconds()/1000;
+    const S=now.getSeconds(), M=now.getMinutes(), H=now.getHours();
+    const sec=S+ms, min=M+sec/60, hr=H+min/60;
+    const dayIdx=(now.getDay()+6)%7;
+    const dayFrac=(((H*60+M)*60+S)*1000+now.getMilliseconds())/86400000;
+
+    setRot(hSec,S/60*360); setRot(hMin,min/60*360); setRot(hHour,hr/24*360); // 秒針は離散移動（1秒ごと）
+    setBar('sec',S/60*360); setBar('min',min/60*360); setBar('hr',hr/24*360); // 秒のシークバーも離散（1秒ごと）
+    setBar('day',(dayIdx+dayFrac)/7*360);
+
+    hiTick(secTicks,'sec',S,SEEK.sec.accent);
+    hiTick(minTicks,'min',M,SEEK.min.accent);
+    // 曜日・時・分の強調数字/漢字は廃止（現在値は針・シークバー・目盛点灯で表現）
+
+    const key=`${H}:${M}:${S}:${now.getDate()}`;
+    if(key!==lastReadout){ timeText.textContent=`${H}:${pad(M)}:${pad(S)}`;
+      dateText.textContent=`${now.getMonth()+1}月${now.getDate()}日 (${WEEK[dayIdx]})`; lastReadout=key; }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // ===== Wake Lock / 全画面 / PWA =====================================
+  let wakeLock=null;
+  async function requestWake(){ try{ if('wakeLock' in navigator) wakeLock=await navigator.wakeLock.request('screen'); }catch(_){} }
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') requestWake(); });
+  requestWake();
+  const hint=document.getElementById('hint');
+  document.body.addEventListener('click',()=>{ requestWake();
+    const el=document.documentElement; if(el.requestFullscreen) el.requestFullscreen().catch(()=>{}); hint.style.opacity='0'; });
+  setTimeout(()=>{ hint.style.opacity='0'; },6000);
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
